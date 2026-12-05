@@ -1,0 +1,28 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function admin() { return request.auth != null && request.auth.token.email in ['YOUR_ADMIN_EMAIL@gmail.com']; }
+    function signed() { return request.auth != null; }
+    function open() { return get(/databases/$(database)/documents/config/main).data.locked != true; }
+
+    match /config/{d}  { allow read: if signed(); allow write: if admin(); }
+    match /public/{d}  { allow read: if signed(); allow write: if admin(); }
+    match /sharks/{d}  { allow read, write: if admin(); }
+
+    // Each judge writes only their own document, and can only ADD new teams (never alter or delete).
+    match /evals/{u} {
+      allow read: if admin() || request.auth.uid == u;
+      allow create: if request.auth.uid == u && open();
+      allow update: if admin() || (request.auth.uid == u && open()
+        && resource.data.t.diff(request.resource.data.t).changedKeys().size() == 0
+        && resource.data.t.diff(request.resource.data.t).removedKeys().size() == 0);
+      allow delete: if admin();
+    }
+    // One ballot per person; only the admin can invalidate.
+    match /votes/{u} {
+      allow read: if admin() || request.auth.uid == u;
+      allow create: if request.auth.uid == u;
+      allow update, delete: if admin();
+    }
+  }
+}
